@@ -35,4 +35,16 @@ Catálogo: `workspace` · Schema: `passos_magicos` · Volume: `/Volumes/workspac
 
 ## Limitações e alternativas
 
-_Preencher após a análise do inventário._
+| Recurso | Situação | Alternativa / decisão |
+|---|---|---|
+| Compute | Somente serverless (environment `client.6.8`, Python 3.12, Spark 4.2) | Todo o pipeline roda em serverless; sem clusters dedicados. |
+| MLflow | Pré-instalado como `mlflow-skinny` 3.12.0 | Usado direto; Registry no Unity Catalog (`databricks-uc`). |
+| openpyxl | Não pré-instalado | `%pip install openpyxl` no notebook 01 (só leitura do Excel; não entra no modelo). |
+| LightGBM / XGBoost / SHAP | Não pré-instalados | Gradient boosting via `HistGradientBoostingClassifier` e explicabilidade via `permutation_importance` (scikit-learn), reduzindo dependências no ambiente de serving. |
+| Model Serving | API acessível (endpoints de foundation models listados) | Criação de endpoint para o modelo customizado testada na Etapa 8; se indisponível, fallback de inferência batch documentado, sem alegar deploy em endpoint. |
+| Databricks Apps | API acessível, nenhuma app criada | Criação testada na Etapa 9; fallback: notebook com widgets. |
+| Jobs | API acessível, nenhum job | Job encadeando os notebooks na Etapa 11. |
+| Secrets | Scope `passos_magicos` criado | Host/token do cliente REST via secrets ou variáveis de ambiente, nunca no código. |
+| Lakehouse Monitoring | Só a presença da API foi verificada | Testado na Etapa 10; fallback: monitoramento manual (PSI) sobre `inference_log`. |
+
+**Versões de referência para o ambiente local (`requirements.txt`):** Python 3.12 · scikit-learn 1.7.2 · pandas 2.3.3 · numpy 2.3.4 · mlflow 3.12.0 · databricks-sdk 0.122.0 · pyyaml 6.0.3.
