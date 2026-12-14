@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # 00 · Inventário do ambiente
 # MAGIC Testa os recursos disponíveis neste workspace (Free Edition) e grava o resultado em `docs/environment.md`.
@@ -35,10 +39,14 @@ registrar("DATABRICKS_RUNTIME_VERSION", True, os.environ.get("DATABRICKS_RUNTIME
 
 for pkg in ["mlflow", "scikit-learn", "pandas", "numpy", "databricks-sdk",
             "openpyxl", "lightgbm", "xgboost", "shap", "pyyaml"]:
-    try:
-        registrar(f"pacote {pkg}", True, version(pkg))
-    except PackageNotFoundError:
-        registrar(f"pacote {pkg}", False, "não instalado (instalar via %pip se precisarmos)")
+    v = None
+    for nome in (pkg, f"{pkg}-skinny"):
+        try:
+            v = version(nome)
+            break
+        except PackageNotFoundError:
+            pass
+    registrar(f"pacote {pkg}", v is not None, v or "não instalado (instalar via %pip se precisarmos)")
 
 # COMMAND ----------
 
@@ -130,23 +138,27 @@ checar("Arquivos no Volume raw",
 
 # COMMAND ----------
 
+destino = os.path.abspath(os.path.join(os.getcwd(), "..", "docs", "environment.md"))
+MARCADOR = "## Limitações e alternativas"
+secao_manual = f"{MARCADOR}\n\n_Preencher após a análise do inventário._\n"
+if os.path.exists(destino):
+    atual = open(destino, encoding="utf-8").read()
+    if MARCADOR in atual and "_Preencher após" not in atual:
+        secao_manual = atual[atual.index(MARCADOR):]
+
 linhas = [
     "# Ambiente de execução — inventário automático",
     "",
-    f"Gerado por `notebooks/00_environment_check` em {datetime.datetime.now():%Y-%m-%d %H:%M} (horário do servidor).",
+    f"Gerado por `notebooks/00_environment_check` em {datetime.datetime.now():%Y-%m-%d %H:%M} (UTC).",
     f"Catálogo: `{CATALOG}` · Schema: `{SCHEMA}` · Volume: `{VOLUME_PATH}`",
     "",
     "| Recurso | Status | Detalhe |",
     "|---|---|---|",
     *[f"| {r} | {s} | {d.replace('|', '/')} |" for r, s, d in resultados],
     "",
-    "## Limitações e alternativas",
-    "",
-    "_Preencher após a análise do inventário (cada recurso indisponível → alternativa adotada)._",
-    "",
+    secao_manual,
 ]
 md = "\n".join(linhas)
-destino = os.path.abspath(os.path.join(os.getcwd(), "..", "docs", "environment.md"))
 try:
     with open(destino, "w", encoding="utf-8") as f:
         f.write(md)
