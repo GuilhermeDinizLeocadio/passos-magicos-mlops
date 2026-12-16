@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # 00b · Análise de alvos candidatos (Etapa 1)
 # MAGIC Reconfirma com código os fatos da base e mede, para cada alvo candidato, **n**, **prevalência** e **disponibilidade por ano**.
@@ -196,3 +200,34 @@ for k, p in P.items():
 pv = pd.DataFrame({ano: df["Atingiu PV"].notna().sum() for ano, df in anos.items()}, index=["linhas com 'Atingiu PV' preenchido"])
 mostrar(pv.reset_index())
 print("Só 2022 tem o rótulo → não há par t→t+1 nem validação temporal possível para PV.")
+
+# COMMAND ----------
+
+## 6. Alvo escolhido (B): população final, corte p25 e baseline de regra
+
+
+
+# COMMAND ----------
+
+def p25_ano(ano):
+    """Corte do alvo: percentil 25 do INDE entre alunos das fases 0–7 daquele ano."""
+    d = anos[ano]
+    return d.loc[d["fase_num"].between(0, 7), "inde"].quantile(0.25)
+
+final = []
+for k in ["2022→2023", "2023→2024"]:
+    t, t1 = int(k[:4]), int(k[5:9])
+    p = P[k]
+    q = p[p["fase_num_t1"].between(0, 7) & p["inde_t"].notna() & p["inde_t1"].notna()]
+    y = q["inde_t1"] < p25_ano(t1)          # alvo B
+    regra = q["inde_t"] < p25_ano(t)        # baseline: "INDE atual abaixo do p25 do ano atual"
+    tp = (y & regra).sum()
+    final.append({
+        "par": k, "uso": "treino" if t == 2022 else "teste (usado 1 vez)",
+        "pares antes do filtro": len(p), "população final": len(q),
+        "corte p25 (ano t+1)": round(p25_ano(t1), 3),
+        "positivos": int(y.sum()), "prevalência": round(y.mean(), 3),
+        "regra: sinalizados": int(regra.sum()),
+        "regra: recall": round(tp / y.sum(), 3), "regra: precisão": round(tp / regra.sum(), 3),
+    })
+mostrar(pd.DataFrame(final))
