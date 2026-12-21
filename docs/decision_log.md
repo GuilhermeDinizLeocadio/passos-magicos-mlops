@@ -87,3 +87,51 @@ Base para o README, o relatório técnico e o vídeo.
 - **Decisão:** não juntar 2024 e 2025 pelo RA (renumerado: INDE confere em só 0,3%). O vínculo alternativo (INDE 24 + gênero + data de nascimento) encontra 751 pares 1:1 (99,9% de match), mas o par 2024→2025 é usado **só para a demonstração de drift**.
 - **Motivo:** a reestruturação das fases em 2025 muda a régua da defasagem (a "piora" salta para 49% sem que os alunos tenham piorado); treinar ou testar nesse par mediria a mudança de metodologia, e não os alunos.
 - **Privacidade:** data de nascimento usada só como chave de vínculo dentro do notebook; não vai para nenhuma tabela nem para o modelo.
+
+
+## D-14 · Transformações em pandas dentro do notebook
+- **Data:** 21/12/2026 · **Etapa:** 2
+- **Decisão:** a lógica de harmonização e os checks são funções pandas em `src/data.py`; o notebook só lê e grava as tabelas Delta com Spark.
+- **Alternativas:** transformações em PySpark.
+- **Motivo:** a base tem ~4 mil linhas (pandas é mais simples e rápido nesse volume); funções puras podem ser testadas com `pytest` fora da Databricks.
+
+## D-15 · Bronze sem transformação, tudo como texto
+- **Data:** 21/12/2026 · **Etapa:** 2
+- **Decisão:** uma tabela por aba (`bronze_pede_AAAA`), com todas as colunas como texto, nomes sanitizados (sem espaço e acento) e metadados `_source_file`, `_sheet`, `_ingested_at`.
+- **Motivo:** Delta não aceita espaços e acentos em nomes de coluna; guardar como texto preserva valores como "INCLUIR" e datas, que seriam perdidos numa conversão automática de tipos.
+
+## D-16 · Privacidade na silver
+- **Data:** 21/12/2026 · **Etapa:** 2
+- **Decisão:** nome, avaliadores, escola e data de nascimento ficam só na bronze (dado bruto de acesso restrito) e nunca entram na silver; o RA vira `ra_hash` (SHA-256 com salt guardado no Databricks Secrets, scope `passos_magicos`, chave `ra_salt`).
+- **Detalhe:** o RA de 2025 recebe o prefixo `pede2025:` antes do hash, para que o "RA-1" de 2025 nunca colida com o "RA-1" de 2022 (são alunos diferentes).
+- **Garantia:** check crítico `pii_ausente` na silver e `gold sem PII e sem dados de t+1` na gold.
+
+## D-17 · Correções de qualidade aplicadas
+- **Data:** 21/12/2026 · **Etapa:** 2
+- **Idades gravadas como data (2023, 399 linhas):** o Excel converteu o número em data (`1900-01-08` = 8 anos) → convertido de volta.
+- **Indicadores entre 10 e 10,05 (IPV 2023: 26 linhas; IAA 2024: 122 linhas):** arredondamento da planilha → ajustado para 10. Acima de 10,05 o check crítico interrompe o pipeline.
+- **"INCLUIR" na Pedra (2024, 38 linhas):** marcador administrativo → nulo.
+- **Categorias padronizadas:** gênero (F/M), instituição (pública, privada, concluiu EM ou superior, outros), Pedra (com e sem acento), fase e fase ideal (texto → número).
+- **Registro:** cada transformação, com motivo e linhas afetadas, fica em `silver_transform_log`.
+
+## D-18 · Colunas descartadas da silver
+- **Data:** 21/12/2026 · **Etapa:** 2
+- `Turma`: desnecessária (a fase é extraída da coluna Fase).
+- `Cg`, `Cf`, `Ct`: rankings derivados do INDE do próprio ano.
+- `Rec Av*`, `Rec Psicologia`: só em 2022 e influenciam a fase do ano seguinte (risco de leakage).
+- `Indicado`, `Atingiu PV`, `Destaque*`: só em 2022.
+- `Ativo/Inativo`: 100% "Cursando", sem informação.
+- Históricos `Pedra 20–24` e `INDE 22–24`: já representados pelas linhas dos anos anteriores, **exceto a Pedra do ano anterior**, mantida como `pedra_ano_anterior` (disponível em todos os anos e conhecida no momento da previsão).
+
+## D-19 · Checks críticos x alertas
+- **Data:** 21/12/2026 · **Etapa:** 2
+- **Críticos (interrompem o pipeline):** schema, ausência de PII, duplicatas (ra_hash, ano), chaves nulas, faixas (indicadores 0–10, idade 5–30, defasagem −8 a 5), distribuição do alvo (10% a 50%), um par por aluno na gold.
+- **Alertas (registram e seguem):** % de nulos > 50%, IDA divergente da média das notas, Pedra incoerente com o INDE.
+- **Alertas esperados na primeira execução (5):** IPP 100% nulo em 2022 (indicador não existia) e Inglês 55–67% nulo (nem todas as fases têm Inglês). Tratados na Etapa 3 (imputação + flag de nulo).
+- **Resultado:** silver 135 checks e gold 5 checks, 0 falhas críticas.
+
+## D-20 · Gold: um par por aluno e por ano, sem dados de t+1
+- **Data:** 21/12/2026 · **Etapa:** 2
+- **Decisão:** `gold_treino_teste` guarda as features do ano t, o `alvo`, `ano_referencia`, `ano_alvo`, `uso` (treino/teste) e `corte_p25_alvo`. O INDE e a fase de t+1 são usados para calcular o alvo e **descartados** em seguida.
+- **Motivo:** nenhuma informação do ano t+1 pode ficar disponível como feature (prevenção de leakage).
+- **Resultado:** 570 pares de treino (164 positivos) e 678 de teste (175 positivos), idênticos à análise da Etapa 1.
